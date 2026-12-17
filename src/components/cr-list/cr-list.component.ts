@@ -24,6 +24,9 @@ export class CrListComponent implements OnInit {
 	statusFilter: CrStatus | 'ALL' = 'ALL';
 	readonly statuses: (CrStatus | 'ALL')[] = ['ALL', 'DRAFT', 'SUBMITTED', 'PENDING_APPROVAL', 'APPROVED', 'APPLIED', 'REJECTED', 'CANCELLED'];
 
+	/** Identifies the latest load, so an older, slower response can't overwrite a newer one. */
+	private loadSeq = 0;
+
 	constructor(private readonly api: CrApiService, private readonly session: SessionService) {}
 
 	ngOnInit(): void {
@@ -31,11 +34,14 @@ export class CrListComponent implements OnInit {
 	}
 
 	async load(): Promise<void> {
+		const seq = ++this.loadSeq;
 		this.state = loading();
 		try {
 			const rows = await this.api.listChangeRequests(this.session.user);
+			if (seq !== this.loadSeq) return;
 			this.state = { status: rows.length ? 'loaded' : 'empty', data: rows };
 		} catch (err) {
+			if (seq !== this.loadSeq) return;
 			this.state = { status: 'error', data: null, error: (err as Error).message };
 		}
 	}

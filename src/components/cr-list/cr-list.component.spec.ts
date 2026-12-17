@@ -3,7 +3,7 @@ import { CrListComponent } from './cr-list.component';
 import { SessionService } from '../../session/session.service';
 import { CrApiService } from '../../api/cr-api.service';
 import { users } from '../../api/fixtures';
-import { ReqUser } from '../../models/cr.models';
+import { CrSummary, ReqUser } from '../../models/cr.models';
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
@@ -103,5 +103,20 @@ describe('CrListComponent', () => {
 		const fixture = await render(users.approver);
 		const deltas = Array.from<HTMLElement>(fixture.nativeElement.querySelectorAll('.cr-list__delta')).map((el) => el.textContent);
 		expect(deltas).toEqual(['USD 500.00', 'USD 0.00', 'USD 0.00']);
+	});
+
+	it('ignores an older load that resolves after a newer one', async () => {
+		const fixture = await render(users.approver);
+		const api = TestBed.inject(CrApiService);
+		const [first, second] = fixture.componentInstance.state.data;
+		const resolvers: ((rows: CrSummary[]) => void)[] = [];
+		jest.spyOn(api, 'listChangeRequests').mockImplementation(() => new Promise((resolve) => resolvers.push(resolve)));
+		void fixture.componentInstance.load();
+		void fixture.componentInstance.load();
+		resolvers[1]([second]);
+		resolvers[0]([first]);
+		await flush();
+		fixture.detectChanges();
+		expect(ids(fixture)).toEqual(['CR-2']);
 	});
 });

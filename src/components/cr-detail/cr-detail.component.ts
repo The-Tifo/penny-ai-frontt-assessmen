@@ -1,4 +1,4 @@
-import { Component, Input, OnChanges, OnDestroy, OnInit, SimpleChanges } from '@angular/core';
+import { Component, EventEmitter, Input, OnChanges, OnDestroy, OnInit, Output, SimpleChanges } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { AbstractControl, FormControl, ReactiveFormsModule, ValidationErrors, Validators } from '@angular/forms';
 import { catchError, from, map, Observable, of, Subject, switchMap, takeUntil, tap } from 'rxjs';
@@ -27,6 +27,8 @@ function notBlank(control: AbstractControl<string>): ValidationErrors | null {
 })
 export class CrDetailComponent implements OnInit, OnChanges, OnDestroy {
 	@Input() id!: string;
+	/** A CR may have changed on the server, so anything else showing it should re-read. */
+	@Output() changed = new EventEmitter<string>();
 
 	state: ViewState<CrDetail> = idle();
 	submitting = false;
@@ -56,7 +58,10 @@ export class CrDetailComponent implements OnInit, OnChanges, OnDestroy {
 			.subscribe((state) => {
 				this.state = state;
 				// Only a successful read settles what a failed action really did. A failed one keeps the lock.
-				if (state.status === 'loaded') this.unlockActions();
+				if (state.status === 'loaded') {
+					if (this.actionsLocked) this.changed.emit(state.data.id);
+					this.unlockActions();
+				}
 			});
 		this.load();
 	}
@@ -169,17 +174,22 @@ export class CrDetailComponent implements OnInit, OnChanges, OnDestroy {
 	 * user has moved to another CR; unlike a load, the request itself can't be cancelled.
 	 */
 	private async runAction(verb: string, call: (user: ReqUser, id: string, at: string) => Promise<CrDetail>): Promise<void> {
+		const crId = this.detail.id;
 		const seq = ++this.actionSeq;
 		const isStale = () => seq !== this.actionSeq;
 		this.submitting = true;
 		this.actionError = undefined;
 		try {
-			const updated = await call(this.session.user, this.detail.id, this.now());
+			const updated = await call(this.session.user, crId, this.now());
+			this.changed.emit(crId); // even if stale: the list still shows this CR
 			if (isStale()) return;
 			this.state = { status: 'loaded', data: updated };
 			this.rejectControl.reset('');
 		} catch (err) {
-			if (isStale()) return;
+			if (isStale()) {
+				this.changed.emit(crId); // it may have gone through, and no Refresh will follow
+				return;
+			}
 			this.actionsLocked = true;
 			this.actionError = `Couldn't ${verb}: ${(err as Error).message}. It may have gone through. Refresh to see the current status.`;
 		} finally {
