@@ -1,6 +1,7 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { CrDetailComponent } from './cr-detail.component';
 import { SessionService } from '../../session/session.service';
+import { CrApiService } from '../../api/cr-api.service';
 import { users } from '../../api/fixtures';
 import { ReqUser } from '../../models/cr.models';
 
@@ -28,6 +29,32 @@ const diffCells = (fixture: ComponentFixture<CrDetailComponent>): string[][] =>
 	Array.from<HTMLTableRowElement>(fixture.nativeElement.querySelectorAll('.cr-diff__row')).map((row) =>
 		Array.from(row.cells).map((cell) => cell.textContent.trim()),
 	);
+
+/** Let pending mock-API timers up to `ms` fire, then render. Needs jest fake timers. */
+async function advance(fixture: ComponentFixture<CrDetailComponent>, ms = 0): Promise<void> {
+	await jest.advanceTimersByTimeAsync(ms);
+	fixture.detectChanges();
+}
+
+/** Render under fake timers, with the CR loaded. The API is returned for driving latencyMs / failNext. */
+async function renderWithTimers(user: ReqUser, id: string) {
+	TestBed.configureTestingModule({
+		imports: [CrDetailComponent],
+		providers: [{ provide: SessionService, useValue: { user } }],
+	});
+	const api = TestBed.inject(CrApiService);
+	const fixture = TestBed.createComponent(CrDetailComponent);
+	fixture.componentRef.setInput('id', id);
+	fixture.detectChanges();
+	await advance(fixture);
+	return { fixture, api, component: fixture.componentInstance };
+}
+
+/** Change the selected CR the way the shell does, through the input binding. */
+function select(fixture: ComponentFixture<CrDetailComponent>, id: string): void {
+	fixture.componentRef.setInput('id', id);
+	fixture.detectChanges();
+}
 
 describe('CrDetailComponent', () => {
 	it('loads and renders the change request title', async () => {
@@ -84,5 +111,69 @@ describe('CrDetailComponent', () => {
 		fixture.componentInstance.state = { status: 'loaded', data: { ...fixture.componentInstance.detail, delta: -1500 } };
 		fixture.detectChanges();
 		expect(texts(fixture, '.cr-detail__delta')).toEqual(['(Δ USD -1,500.00)']);
+	});
+});
+
+describe('CrDetailComponent loading', () => {
+	beforeEach(() => jest.useFakeTimers());
+	afterEach(() => jest.useRealTimers());
+
+	it('reloads when another CR is selected, showing loading in between', async () => {
+		const { fixture, api } = await renderWithTimers(users.approver, 'CR-1');
+		api.latencyMs = 50;
+		select(fixture, 'CR-3');
+		expect(fixture.nativeElement.querySelector('.cr-detail__loading')).not.toBeNull();
+		expect(fixture.nativeElement.querySelector('.cr-detail__header')).toBeNull();
+		await advance(fixture, 50);
+		expect(texts(fixture, '.cr-detail__header h2')).toEqual(['Extend agreement term']);
+	});
+
+	it('ignores a slow load for a CR that is no longer selected', async () => {
+		const { fixture, api } = await renderWithTimers(users.approver, 'CR-2');
+		api.latencyMs = 100;
+		select(fixture, 'CR-1');
+		api.latencyMs = 10;
+		select(fixture, 'CR-3');
+		await advance(fixture, 10);
+		expect(texts(fixture, '.cr-detail__header h2')).toEqual(['Extend agreement term']);
+		await advance(fixture, 200); // CR-1 resolves now, after CR-3
+		expect(texts(fixture, '.cr-detail__header h2')).toEqual(['Extend agreement term']);
+	});
+
+	it('shows the error with a Retry that recovers', async () => {
+		const { fixture, api, component } = await renderWithTimers(users.approver, 'CR-1');
+		api.failNext = true;
+		component.load();
+		await advance(fixture);
+		expect(texts(fixture, '.cr-detail__error p')).toEqual(["Couldn't load this change request: Network error"]);
+		fixture.nativeElement.querySelector('.cr-detail__error button').click();
+		await advance(fixture);
+		expect(fixture.nativeElement.querySelector('.cr-detail__error')).toBeNull();
+		expect(texts(fixture, '.cr-detail__header h2')).toEqual(['Add 1 unit of SKU-A']);
+	});
+
+	it('does not open a CR from another org', async () => {
+		const { fixture } = await renderWithTimers(users.otherOrg, 'CR-1');
+		expect(texts(fixture, '.cr-detail__error p')).toEqual(["Couldn't load this change request: Not found"]);
+		expect(fixture.nativeElement.querySelector('.cr-detail__header')).toBeNull();
+	});
+
+	it('clears a half-typed rejection reason when another CR is selected', async () => {
+		const { fixture, component } = await renderWithTimers(users.approver, 'CR-1');
+		component.rejectControl.setValue('Too expensive');
+		component.rejectControl.markAsTouched();
+		select(fixture, 'CR-3');
+		await advance(fixture);
+		expect(component.rejectControl.value).toBe('');
+		expect(component.rejectControl.touched).toBe(false);
+	});
+
+	it('stops listening to a pending load once destroyed', async () => {
+		const { fixture, api, component } = await renderWithTimers(users.approver, 'CR-1');
+		api.latencyMs = 50;
+		component.load();
+		fixture.destroy();
+		await jest.advanceTimersByTimeAsync(50);
+		expect(component.state.status).toBe('loading');
 	});
 });

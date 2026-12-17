@@ -1,6 +1,7 @@
-import { Component, Input, OnInit } from '@angular/core';
+import { Component, Input, OnChanges, OnDestroy, OnInit, SimpleChanges } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
+import { catchError, from, map, Observable, of, Subject, switchMap, takeUntil, tap } from 'rxjs';
 import { CrApiService } from '../../api/cr-api.service';
 import { SessionService } from '../../session/session.service';
 import { CrDetail, LineItem, TimelineEntry } from '../../models/cr.models';
@@ -20,7 +21,7 @@ import { formatMoney } from '../../common/money.util';
 	imports: [CommonModule, ReactiveFormsModule],
 	templateUrl: './cr-detail.component.html',
 })
-export class CrDetailComponent implements OnInit {
+export class CrDetailComponent implements OnInit, OnChanges, OnDestroy {
 	@Input() id!: string;
 
 	state: ViewState<CrDetail> = idle();
@@ -29,21 +30,53 @@ export class CrDetailComponent implements OnInit {
 	// TODO: add validation so the form is invalid until a reason is entered.
 	rejectControl = new FormControl('', { nonNullable: true });
 
+	private readonly loadRequests = new Subject<string>();
+	private readonly destroyed = new Subject<void>();
+
 	constructor(private readonly api: CrApiService, private readonly session: SessionService) {}
 
 	ngOnInit(): void {
-		void this.load();
+		this.loadRequests
+			.pipe(
+				tap(() => (this.state = loading())),
+				// switchMap drops the previous load, so a slow response can't overwrite a newer selection.
+				switchMap((id) => this.fetch(id)),
+				takeUntil(this.destroyed),
+			)
+			.subscribe((state) => (this.state = state));
+		this.load();
 	}
 
-	async load(): Promise<void> {
-		this.state = loading();
-		this.actionError = undefined;
-		try {
-			const detail = await this.api.getChangeRequest(this.session.user, this.id);
-			this.state = { status: 'loaded', data: detail };
-		} catch (err) {
-			this.state = { status: 'error', data: null, error: (err as Error).message };
+	ngOnChanges(changes: SimpleChanges): void {
+		// The first value is loaded by ngOnInit.
+		if (changes['id'] && !changes['id'].firstChange) {
+			this.resetForNewCr();
+			this.load();
 		}
+	}
+
+	ngOnDestroy(): void {
+		this.destroyed.next();
+		this.destroyed.complete();
+	}
+
+	/** (Re)load the selected CR. */
+	load(): void {
+		this.loadRequests.next(this.id);
+	}
+
+	/** Never errors: a failed load becomes an error state, which keeps the load stream alive for Retry. */
+	private fetch(id: string): Observable<ViewState<CrDetail>> {
+		return from(this.api.getChangeRequest(this.session.user, id)).pipe(
+			map((data): ViewState<CrDetail> => ({ status: 'loaded', data })),
+			catchError((err: Error) => of<ViewState<CrDetail>>({ status: 'error', data: null, error: err.message })),
+		);
+	}
+
+	private resetForNewCr(): void {
+		this.submitting = false;
+		this.actionError = undefined;
+		this.rejectControl.reset('');
 	}
 
 	get detail(): CrDetail | null {
