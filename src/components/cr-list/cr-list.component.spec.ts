@@ -1,6 +1,7 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { CrListComponent } from './cr-list.component';
 import { SessionService } from '../../session/session.service';
+import { CrApiService } from '../../api/cr-api.service';
 import { users } from '../../api/fixtures';
 import { ReqUser } from '../../models/cr.models';
 
@@ -19,6 +20,20 @@ async function render(user: ReqUser): Promise<ComponentFixture<CrListComponent>>
 	return fixture;
 }
 
+/** First cell (the id) of every rendered row. */
+const ids = (fixture: ComponentFixture<CrListComponent>): string[] =>
+	Array.from<HTMLTableRowElement>(fixture.nativeElement.querySelectorAll('.cr-list__row')).map((row) => row.cells[0].textContent);
+
+const find = (fixture: ComponentFixture<CrListComponent>, selector: string): HTMLElement | null =>
+	fixture.nativeElement.querySelector(selector);
+
+function chooseStatus(fixture: ComponentFixture<CrListComponent>, status: string): void {
+	const filter = find(fixture, '.cr-list__filter') as HTMLSelectElement;
+	filter.value = status;
+	filter.dispatchEvent(new Event('change'));
+	fixture.detectChanges();
+}
+
 describe('CrListComponent', () => {
 	it('renders a row per change request in the user org', async () => {
 		const fixture = await render(users.approver);
@@ -29,5 +44,58 @@ describe('CrListComponent', () => {
 		const fixture = await render({ id: 'x', orgCode: 'org-empty', policies: ['cr_r_o'] });
 		expect(fixture.nativeElement.querySelector('.cr-list__empty')).not.toBeNull();
 		expect(fixture.nativeElement.querySelector('.cr-list__table')).toBeNull();
+	});
+
+	it('narrows the table to the chosen status, and ALL brings every row back', async () => {
+		const fixture = await render(users.approver);
+		chooseStatus(fixture, 'PENDING_APPROVAL');
+		expect(ids(fixture)).toEqual(['CR-1']);
+		chooseStatus(fixture, 'DRAFT');
+		expect(ids(fixture)).toEqual(['CR-3']);
+		chooseStatus(fixture, 'ALL');
+		expect(ids(fixture)).toEqual(['CR-1', 'CR-2', 'CR-3']);
+	});
+
+	it('says so when no row matches the filter, distinctly from an empty org', async () => {
+		const fixture = await render(users.approver);
+		expect(find(fixture, '.cr-list__no-match')).toBeNull();
+		chooseStatus(fixture, 'CANCELLED');
+		expect(find(fixture, '.cr-list__no-match').textContent).toContain('No change requests match this filter.');
+		expect(find(fixture, '.cr-list__table')).toBeNull();
+		expect(find(fixture, '.cr-list__empty')).toBeNull();
+	});
+
+	it('shows loading, then an error whose Retry loads the rows and keeps the filter', async () => {
+		const fixture = await render(users.approver);
+		chooseStatus(fixture, 'PENDING_APPROVAL');
+		TestBed.inject(CrApiService).failNext = true;
+		void fixture.componentInstance.load();
+		fixture.detectChanges();
+		expect(find(fixture, '.cr-list__loading')).not.toBeNull();
+		expect(find(fixture, '.cr-list__table')).toBeNull();
+
+		await flush();
+		fixture.detectChanges();
+		expect(find(fixture, '.cr-list__loading')).toBeNull();
+		expect(find(fixture, '.cr-list__error').textContent).toContain("Couldn't load change requests: Network error");
+
+		find(fixture, '.cr-list__error button').click();
+		await flush();
+		fixture.detectChanges();
+		expect(find(fixture, '.cr-list__error')).toBeNull();
+		expect(ids(fixture)).toEqual(['CR-1']);
+	});
+
+	it('shows each user only the change requests of their own org', async () => {
+		const fixture = await render(users.otherOrg);
+		expect(ids(fixture)).toEqual(['CR-9']);
+	});
+
+	it('emits the id of the clicked row', async () => {
+		const fixture = await render(users.approver);
+		const selected: string[] = [];
+		fixture.componentInstance.select.subscribe((id) => selected.push(id));
+		(fixture.nativeElement.querySelectorAll('.cr-list__row')[1] as HTMLElement).click();
+		expect(selected).toEqual(['CR-2']);
 	});
 });
