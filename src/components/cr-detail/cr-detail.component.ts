@@ -54,10 +54,9 @@ export class CrDetailComponent implements OnInit {
 		return this.detail ? computeDiff(this.detail.baselineLineItems, this.detail.proposedLineItems) : [];
 	}
 
-	/** Approval timeline, oldest-first. */
+	/** Approval timeline, oldest-first. Sorts a copy: the API hands out its own audit array. */
 	get timeline(): TimelineEntry[] {
-		// TODO: return the audit entries ordered chronologically (oldest first).
-		return this.detail?.audit ?? [];
+		return [...(this.detail?.audit ?? [])].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
 	}
 
 	/** Whether the current user may approve the loaded CR: it must be pending AND covered by their policies. */
