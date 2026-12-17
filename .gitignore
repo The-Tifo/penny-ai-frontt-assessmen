@@ -2,3 +2,9 @@ node_modules/
 dist/
 *.log
 .angular/
+coverage/
+.env
+.env.*
+.DS_Store
+.idea/
+.vscode/
