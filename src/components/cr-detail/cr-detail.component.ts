@@ -3,7 +3,7 @@ import { CommonModule } from '@angular/common';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
 import { CrApiService } from '../../api/cr-api.service';
 import { SessionService } from '../../session/session.service';
-import { CrDetail, TimelineEntry } from '../../models/cr.models';
+import { CrDetail, LineItem, TimelineEntry } from '../../models/cr.models';
 import { canApproveCr } from '../../common/permissions';
 import { idle, loading, ViewState } from '../../common/view-state';
 import { computeDiff, DiffRow } from '../diff.util';
@@ -72,6 +72,11 @@ export class CrDetailComponent implements OnInit {
 
 	fmt(amount: number): string {
 		return this.detail ? formatMoney(amount, this.detail.currency) : String(amount);
+	}
+
+	/** One side of a diff row. Includes the description, so a description-only change is visible. */
+	lineText(line?: LineItem): string {
+		return line ? `${line.description}: ${line.quantity} × ${this.fmt(line.unitPrice)}` : '—';
 	}
 
 	async approve(): Promise<void> {
