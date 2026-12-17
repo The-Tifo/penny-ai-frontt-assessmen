@@ -40,4 +40,43 @@ describe('CrDetailComponent', () => {
 		expect(texts(fixture, '.cr-timeline__action')).toEqual(['CREATE', 'SUBMIT', 'SEND_FOR_APPROVAL']);
 		expect(fixture.componentInstance.detail.audit.map((e) => e.action)).toEqual(['SEND_FOR_APPROVAL', 'SUBMIT', 'CREATE']);
 	});
+
+	it('renders each diff row with its kind and both sides of the line', async () => {
+		const fixture = await render(users.approver, 'CR-1');
+		expect(texts(fixture, '.cr-diff__row')).toEqual([
+			'SKU-A changed Widget A: 10 × USD 500.00 Widget A: 11 × USD 500.00',
+			'SKU-B unchanged Widget B: 30 × USD 100.00 Widget B: 30 × USD 100.00',
+		]);
+	});
+
+	it('renders added and removed lines with a dash on the missing side', async () => {
+		const fixture = await render(users.approver, 'CR-1');
+		const [lineA, lineB] = fixture.componentInstance.detail.baselineLineItems;
+		const data = { ...fixture.componentInstance.detail, baselineLineItems: [lineA], proposedLineItems: [lineB] };
+		fixture.componentInstance.state = { status: 'loaded', data };
+		fixture.detectChanges();
+		expect(texts(fixture, '.cr-diff__row')).toEqual([
+			'SKU-A removed Widget A: 10 × USD 500.00 —',
+			'SKU-B added — Widget B: 30 × USD 100.00',
+		]);
+	});
+
+	it('shows what differs when only the description changed', async () => {
+		const fixture = await render(users.approver, 'CR-2');
+		expect(texts(fixture, '.cr-diff__kind')).toEqual(['changed']);
+		expect(texts(fixture, '.cr-diff__baseline')[0]).toContain('Widget B:');
+		expect(texts(fixture, '.cr-diff__proposed')[0]).toContain('Widget B (new supplier):');
+	});
+
+	it('renders baseline total, new total and delta as money', async () => {
+		const fixture = await render(users.approver, 'CR-1');
+		expect(texts(fixture, '.cr-detail__totals')).toEqual(['USD 8,000.00 → USD 8,500.00 (Δ USD 500.00)']);
+	});
+
+	it('keeps the minus sign on a delta that lowers the total', async () => {
+		const fixture = await render(users.approver, 'CR-1');
+		fixture.componentInstance.state = { status: 'loaded', data: { ...fixture.componentInstance.detail, delta: -1500 } };
+		fixture.detectChanges();
+		expect(texts(fixture, '.cr-detail__delta')).toEqual(['(Δ USD -1,500.00)']);
+	});
 });
