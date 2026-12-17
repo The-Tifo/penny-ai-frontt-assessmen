@@ -62,10 +62,10 @@ actions may be offered. Everything else on screen (diff, timeline, permissions) 
 - **Pure tests** for the diff and for each permission scope, including the cases that must be denied.
 - **DOM tests** for both components and the shell: filter, states, diff, totals, timeline, permissions, validation,
   double click, failure and refresh, late responses, and org isolation.
-- **Deterministic.** Async tests use fake timers with `latencyMs` and `failNext`, with no real delays. The main
-  guards were each removed in turn to confirm that a test fails without them.
+- **Deterministic.** Async tests use fake timers with `latencyMs` and `failNext`, with no real delays. For the main
+  guards I removed the guard and confirmed that a test failed.
 - **Checked in Chrome** as approver, viewer and other-org: filter, approve, reject, slow call, failure and Refresh, list
-  Retry. That exposed the timeline fields running together, which the DOM tests could not show.
+  Retry. That is where I saw the timeline fields running together, which the DOM tests could not show.
 - **Skipped:** automated browser, visual and accessibility tests.
 - One pushed commit (`79e1256`) contains two wrong test expectations. The next commit corrects them.
 
@@ -77,7 +77,7 @@ actions may be offered. Everything else on screen (diff, timeline, permissions) 
   No `CREATE` entry means no approval.
 - `cr_a_w` (workspace): the model has no workspace, so membership can't be checked. It is denied.
 - For read-only users Approve stays visible but disabled (the provided test expects it) and the reject form is hidden.
-- A reason is limited to 500 characters; the brief sets no limit.
+- The 500-character limit on a reason is my choice.
 - **These checks are UX, not security.** Anyone can call an API directly, so a real backend must authorize every action.
 
 ## 6. Where I used AI
