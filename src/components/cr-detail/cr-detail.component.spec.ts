@@ -23,6 +23,12 @@ async function render(user: ReqUser, id: string): Promise<ComponentFixture<CrDet
 const texts = (fixture: ComponentFixture<CrDetailComponent>, selector: string): string[] =>
 	Array.from<HTMLElement>(fixture.nativeElement.querySelectorAll(selector)).map((el) => el.textContent.trim().replace(/\s+/g, ' '));
 
+/** Cell texts per diff row. */
+const diffCells = (fixture: ComponentFixture<CrDetailComponent>): string[][] =>
+	Array.from<HTMLTableRowElement>(fixture.nativeElement.querySelectorAll('.cr-diff__row')).map((row) =>
+		Array.from(row.cells).map((cell) => cell.textContent.trim()),
+	);
+
 describe('CrDetailComponent', () => {
 	it('loads and renders the change request title', async () => {
 		const fixture = await render(users.approver, 'CR-1');
@@ -43,9 +49,9 @@ describe('CrDetailComponent', () => {
 
 	it('renders each diff row with its kind and both sides of the line', async () => {
 		const fixture = await render(users.approver, 'CR-1');
-		expect(texts(fixture, '.cr-diff__row')).toEqual([
-			'SKU-A changed Widget A: 10 × USD 500.00 Widget A: 11 × USD 500.00',
-			'SKU-B unchanged Widget B: 30 × USD 100.00 Widget B: 30 × USD 100.00',
+		expect(diffCells(fixture)).toEqual([
+			['SKU-A', 'changed', 'Widget A: 10 × USD 500.00', 'Widget A: 11 × USD 500.00'],
+			['SKU-B', 'unchanged', 'Widget B: 30 × USD 100.00', 'Widget B: 30 × USD 100.00'],
 		]);
 	});
 
@@ -55,9 +61,9 @@ describe('CrDetailComponent', () => {
 		const data = { ...fixture.componentInstance.detail, baselineLineItems: [lineA], proposedLineItems: [lineB] };
 		fixture.componentInstance.state = { status: 'loaded', data };
 		fixture.detectChanges();
-		expect(texts(fixture, '.cr-diff__row')).toEqual([
-			'SKU-A removed Widget A: 10 × USD 500.00 —',
-			'SKU-B added — Widget B: 30 × USD 100.00',
+		expect(diffCells(fixture)).toEqual([
+			['SKU-A', 'removed', 'Widget A: 10 × USD 500.00', '—'],
+			['SKU-B', 'added', '—', 'Widget B: 30 × USD 100.00'],
 		]);
 	});
 
