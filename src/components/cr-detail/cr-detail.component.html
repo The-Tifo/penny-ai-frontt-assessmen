@@ -49,19 +49,29 @@
 
 		<!-- Actions -->
 		<section class="cr-actions">
-			<p *ngIf="actionError" class="cr-actions__error" role="alert">{{ actionError }}</p>
+			<div *ngIf="actionError" class="cr-actions__error" role="alert">
+				<p>{{ actionError }}</p>
+				<button type="button" class="cr-actions__refresh" (click)="refresh()">Refresh</button>
+			</div>
+			<p *ngIf="submitting" class="cr-actions__saving" role="status">Saving…</p>
+			<p *ngIf="noActionReason as reason" class="cr-actions__notice">{{ reason }}</p>
 
 			<button type="button" class="cr-actions__approve" [disabled]="!canApprove || submitting" (click)="approve()">
 				Approve
 			</button>
 
-			<div class="cr-actions__reject" *ngIf="canReject">
+			<!-- Stays visible while actions are locked, so a typed reason isn't lost from view. -->
+			<div class="cr-actions__reject" *ngIf="isActionable">
 				<label>
 					Reason for rejection
 					<textarea class="cr-actions__reason" [formControl]="rejectControl"></textarea>
 				</label>
-				<p *ngIf="rejectControl.invalid && rejectControl.touched" class="cr-actions__reason-error" role="alert">
-					Please enter a reason.
+				<p
+					*ngIf="rejectControl.invalid && (rejectControl.touched || rejectControl.dirty)"
+					class="cr-actions__reason-error"
+					role="alert"
+				>
+					{{ rejectControl.hasError('maxlength') ? 'Please keep the reason to 500 characters or fewer.' : 'Please enter a reason.' }}
 				</p>
 				<button type="button" class="cr-actions__reject-btn" [disabled]="!canReject || submitting || rejectControl.invalid" (click)="reject()">
 					Reject

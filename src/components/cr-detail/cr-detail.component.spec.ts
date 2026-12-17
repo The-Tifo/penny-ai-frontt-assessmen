@@ -177,3 +177,195 @@ describe('CrDetailComponent loading', () => {
 		expect(component.state.status).toBe('loading');
 	});
 });
+
+describe('CrDetailComponent actions', () => {
+	const AT = '2026-03-04T12:00:00.000Z'; // later than every fixture entry
+
+	beforeEach(() => jest.useFakeTimers());
+	afterEach(() => jest.useRealTimers());
+
+	async function renderActions(user: ReqUser = users.approver, id = 'CR-1') {
+		const view = await renderWithTimers(user, id);
+		view.component.now = () => AT;
+		const el: HTMLElement = view.fixture.nativeElement;
+		return {
+			...view,
+			approveBtn: () => el.querySelector<HTMLButtonElement>('.cr-actions__approve'),
+			rejectBtn: () => el.querySelector<HTMLButtonElement>('.cr-actions__reject-btn'),
+			refreshBtn: () => el.querySelector<HTMLButtonElement>('.cr-actions__refresh'),
+			typeReason: (value: string) => {
+				const box = el.querySelector<HTMLTextAreaElement>('.cr-actions__reason');
+				box.value = value;
+				box.dispatchEvent(new Event('input'));
+				view.fixture.detectChanges();
+			},
+		};
+	}
+
+	it('approves: status, timeline and controls update together', async () => {
+		const { fixture, approveBtn, rejectBtn } = await renderActions();
+		expect(approveBtn().disabled).toBe(false);
+		approveBtn().click();
+		await advance(fixture);
+		expect(texts(fixture, '.cr-status')).toEqual(['APPROVED']);
+		expect(texts(fixture, '.cr-timeline__action')).toEqual(['CREATE', 'SUBMIT', 'SEND_FOR_APPROVAL', 'APPROVE']);
+		expect(approveBtn().disabled).toBe(true);
+		expect(rejectBtn()).toBeNull();
+		expect(texts(fixture, '.cr-actions__notice')).toEqual(['No action available: this change request is APPROVED.']);
+	});
+
+	it('rejects with the trimmed reason, shown as the timeline note', async () => {
+		const { fixture, component, approveBtn, rejectBtn, typeReason } = await renderActions();
+		typeReason('  Over budget  ');
+		rejectBtn().click();
+		await advance(fixture);
+		expect(texts(fixture, '.cr-status')).toEqual(['REJECTED']);
+		expect(component.timeline[3]).toEqual({ action: 'REJECT', byUserId: 'mona', at: AT, note: 'Over budget' });
+		expect(texts(fixture, '.cr-timeline__note')).toEqual(['Over budget']);
+		expect(component.rejectControl.value).toBe('');
+		expect(approveBtn().disabled).toBe(true);
+	});
+
+	it.each([
+		['blank', '', 'Please enter a reason.'],
+		['spaces only', '   ', 'Please enter a reason.'],
+		['too long', 'x'.repeat(501), 'Please keep the reason to 500 characters or fewer.'],
+	])('blocks Reject and explains why when the reason is %s', async (_, reason, message) => {
+		const { fixture, api, component, rejectBtn, typeReason } = await renderActions();
+		const spy = jest.spyOn(api, 'reject');
+		typeReason(reason);
+		expect(rejectBtn().disabled).toBe(true);
+		expect(texts(fixture, '.cr-actions__reason-error')).toEqual([message]);
+		await component.reject(); // the template bypassed
+		expect(spy).not.toHaveBeenCalled();
+	});
+
+	it('does not nag about the reason before the user has touched it', async () => {
+		const { fixture, rejectBtn } = await renderActions();
+		expect(rejectBtn().disabled).toBe(true);
+		expect(texts(fixture, '.cr-actions__reason-error')).toEqual([]);
+	});
+
+	it('sends one request when Approve is triggered twice on a slow API, and keeps the CR visible', async () => {
+		const { fixture, api, component, approveBtn, rejectBtn, typeReason } = await renderActions();
+		const approve = jest.spyOn(api, 'approve');
+		const reject = jest.spyOn(api, 'reject');
+		typeReason('Over budget');
+		api.latencyMs = 50;
+		approveBtn().click();
+		approveBtn().click(); // before change detection has disabled the button
+		fixture.detectChanges();
+		expect(approveBtn().disabled).toBe(true);
+		expect(rejectBtn().disabled).toBe(true);
+		expect(texts(fixture, '.cr-actions__saving')).toEqual(['Saving…']);
+		expect(texts(fixture, '.cr-status')).toEqual(['PENDING_APPROVAL']);
+		void component.approve(); // the template bypassed
+		void component.reject();
+		await advance(fixture, 50);
+		expect(approve).toHaveBeenCalledTimes(1);
+		expect(reject).not.toHaveBeenCalled();
+		expect(texts(fixture, '.cr-actions__saving')).toEqual([]);
+	});
+
+	it('locks both actions after a failure until Refresh shows what really happened', async () => {
+		const { fixture, api, component, approveBtn, rejectBtn, refreshBtn, typeReason } = await renderActions();
+		const approve = jest.spyOn(api, 'approve');
+		typeReason('Over budget');
+		api.failNext = true;
+		approveBtn().click();
+		await advance(fixture);
+		expect(texts(fixture, '.cr-actions__error p')[0]).toContain("Couldn't approve: Network error. It may have gone through.");
+		expect(texts(fixture, '.cr-status')).toEqual(['PENDING_APPROVAL']);
+		expect(approveBtn().disabled).toBe(true);
+		expect(rejectBtn().disabled).toBe(true);
+		await component.approve(); // the template bypassed
+		expect(approve).toHaveBeenCalledTimes(1);
+
+		refreshBtn().click();
+		await advance(fixture);
+		expect(texts(fixture, '.cr-actions__error')).toEqual([]);
+		expect(texts(fixture, '.cr-status')).toEqual(['APPROVED']); // the mock saved it before failing
+		expect(approveBtn().disabled).toBe(true);
+	});
+
+	it('offers the actions again when Refresh shows the failed action did not go through', async () => {
+		const { fixture, api, component, approveBtn, refreshBtn, typeReason, rejectBtn } = await renderActions();
+		// Unlike the mock's failNext, this fails without saving anything.
+		jest.spyOn(api, 'reject').mockImplementationOnce(() => new Promise((_, reject) => setTimeout(() => reject(new Error('Offline')))));
+		typeReason('Over budget');
+		rejectBtn().click();
+		await advance(fixture);
+		expect(texts(fixture, '.cr-actions__error p')[0]).toContain("Couldn't reject: Offline.");
+		refreshBtn().click();
+		await advance(fixture);
+		expect(texts(fixture, '.cr-status')).toEqual(['PENDING_APPROVAL']);
+		expect(approveBtn().disabled).toBe(false);
+		expect(component.rejectControl.value).toBe('Over budget'); // nothing to retype
+	});
+
+	it('stays locked when Refresh itself fails, until a Retry succeeds', async () => {
+		const { fixture, api, component, approveBtn, refreshBtn } = await renderActions();
+		api.failNext = true;
+		approveBtn().click();
+		await advance(fixture);
+		api.failNext = true;
+		refreshBtn().click();
+		await advance(fixture);
+		expect(texts(fixture, '.cr-detail__error p')).toEqual(["Couldn't load this change request: Network error"]);
+		expect(component.actionsLocked).toBe(true);
+		fixture.nativeElement.querySelector('.cr-detail__error button').click();
+		await advance(fixture);
+		expect(component.actionsLocked).toBe(false);
+		expect(texts(fixture, '.cr-status')).toEqual(['APPROVED']);
+	});
+
+	it.each([
+		['succeeds', false],
+		['fails', true],
+	])('ignores an action that %s after the user has moved to another CR', async (_, fails) => {
+		const { fixture, api, component, approveBtn } = await renderActions();
+		api.latencyMs = 100;
+		approveBtn().click();
+		api.latencyMs = 10;
+		select(fixture, 'CR-3');
+		await advance(fixture, 10);
+		expect(component.submitting).toBe(false);
+		api.failNext = fails; // consumed by the approve of CR-1, the only call still pending
+		await advance(fixture, 100);
+		expect(api.failNext).toBe(false);
+		expect(texts(fixture, '.cr-detail__header h2')).toEqual(['Extend agreement term']);
+		expect(texts(fixture, '.cr-status')).toEqual(['DRAFT']);
+		expect(texts(fixture, '.cr-actions__error')).toEqual([]);
+		expect(component.actionsLocked).toBe(false);
+	});
+
+	it('gives a read-only user an explanation and no way to act, even past the template', async () => {
+		const { fixture, api, component, approveBtn, rejectBtn } = await renderActions(users.viewer);
+		const approve = jest.spyOn(api, 'approve');
+		const reject = jest.spyOn(api, 'reject');
+		expect(approveBtn().disabled).toBe(true);
+		expect(rejectBtn()).toBeNull();
+		expect(texts(fixture, '.cr-actions__notice')).toEqual(['You have read-only access.']);
+		component.rejectControl.setValue('Over budget');
+		await component.approve();
+		await component.reject();
+		expect(approve).not.toHaveBeenCalled();
+		expect(reject).not.toHaveBeenCalled();
+	});
+
+	it('blocks an approver on a CR that is not pending, even past the template', async () => {
+		const { fixture, api, component, approveBtn } = await renderActions(users.approver, 'CR-3');
+		const approve = jest.spyOn(api, 'approve');
+		expect(approveBtn().disabled).toBe(true);
+		expect(texts(fixture, '.cr-actions__notice')).toEqual(['No action available: this change request is DRAFT.']);
+		await component.approve();
+		expect(approve).not.toHaveBeenCalled();
+	});
+
+	it('tells an approver whose scope does not cover the CR', async () => {
+		const ownOnly: ReqUser = { id: 'sam', orgCode: 'org-alpha', policies: ['cr_r_o', 'cr_a_u'] };
+		const { fixture, approveBtn } = await renderActions(ownOnly);
+		expect(approveBtn().disabled).toBe(true);
+		expect(texts(fixture, '.cr-actions__notice')).toEqual(['Your approval permission does not cover this change request.']);
+	});
+});
