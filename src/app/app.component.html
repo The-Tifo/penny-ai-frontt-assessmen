@@ -1,5 +1,16 @@
 <header class="app-header">
 	<h1>Change Request Review</h1>
+	<fieldset class="app-demo">
+		<legend>Demo controls (mock API)</legend>
+		<label>
+			Latency (ms)
+			<input class="app-demo__latency" type="number" min="0" step="500" [value]="api.latencyMs" (input)="setLatency($any($event.target).value)" />
+		</label>
+		<label>
+			<input class="app-demo__fail" type="checkbox" [checked]="api.failNext" (change)="api.failNext = $any($event.target).checked" />
+			Fail next call
+		</label>
+	</fieldset>
 	<label>
 		Acting as:
 		<select (change)="switchUser($any($event.target).value)">

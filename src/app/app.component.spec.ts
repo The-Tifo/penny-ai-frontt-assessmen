@@ -72,4 +72,18 @@ describe('AppComponent', () => {
 		expect(listStatuses()).toEqual(['PENDING_APPROVAL']);
 		expect(find('.cr-detail__error').textContent).toContain('Not found'); // CR-1 was still selected
 	});
+
+	it('drives the mock API from the demo controls, and unticks "Fail next call" once used', async () => {
+		const latency = find<HTMLInputElement>('.app-demo__latency');
+		latency.value = '50';
+		latency.dispatchEvent(new Event('input'));
+		expect(api.latencyMs).toBe(50);
+		find('.app-demo__fail').click();
+		expect(api.failNext).toBe(true);
+		fixture.detectChanges();
+		find('.cr-actions__approve').click();
+		await advance(50);
+		expect(find('.cr-actions__error').textContent).toContain('Network error');
+		expect(find<HTMLInputElement>('.app-demo__fail').checked).toBe(false);
+	});
 });
