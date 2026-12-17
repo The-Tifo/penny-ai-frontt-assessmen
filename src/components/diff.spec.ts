@@ -21,4 +21,32 @@ describe('computeDiff', () => {
 		const rows = computeDiff(base, [{ ...base[0], quantity: 11 }, base[1]]);
 		expect(rows.find((r) => r.sku === 'SKU-A')?.kind).toBe('changed');
 	});
+
+	it('detects a price-only change as changed', () => {
+		const rows = computeDiff(base, [{ ...base[0], unitPrice: 501 }, base[1]]);
+		expect(rows.find((r) => r.sku === 'SKU-A')?.kind).toBe('changed');
+	});
+
+	it('detects a description-only change as changed', () => {
+		const rows = computeDiff(base, [base[0], { ...base[1], description: 'Widget B (new supplier)' }]);
+		expect(rows.find((r) => r.sku === 'SKU-B')?.kind).toBe('changed');
+	});
+
+	it('keeps an identical line unchanged, comparing by value', () => {
+		const rows = computeDiff(
+			base,
+			base.map((line) => ({ ...line })),
+		);
+		expect(rows.map((r) => r.kind)).toEqual(['unchanged', 'unchanged']);
+	});
+
+	it('classifies a mix of added, removed and changed lines and keeps both sides of a change', () => {
+		const changedA = { ...base[0], quantity: 11 };
+		const addedC = { sku: 'SKU-C', description: 'C', quantity: 1, unitPrice: 5 };
+		expect(computeDiff(base, [changedA, addedC])).toEqual([
+			{ sku: 'SKU-A', kind: 'changed', baseline: base[0], proposed: changedA },
+			{ sku: 'SKU-B', kind: 'removed', baseline: base[1] },
+			{ sku: 'SKU-C', kind: 'added', proposed: addedC },
+		]);
+	});
 });
