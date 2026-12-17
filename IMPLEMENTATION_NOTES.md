@@ -2,12 +2,12 @@
 
 ## 0. Orientation
 
-The app is a reviewer screen for Change Requests (CRs): proposed amendments to a Purchase Agreement. A small
-shell shows a list on the left and the selected CR on the right, passing the selected id to the detail through
-`@Input() id`; there is no router. Both components call a promise-based mock API that only returns CRs from the
-caller's org, and both keep the result in one `ViewState` object (loading / loaded / empty / error) that the
-template switches on. `SessionService` holds the current user, whose `cr_{action}_{scope}` policies decide which
-actions may be offered. Everything else on screen (diff, timeline, permissions) is derived from that state by getters.
+This app is for reviewing change requests: someone wants to change a purchase agreement, and a reviewer approves or
+rejects it. The list is on the left and the request I pick opens on the right, and each side keeps one state, like
+loading, loaded or error, that decides what shows on screen. I worked with Claude Code (see section 6) to fix two
+bugs: the diff missed quantity changes, and a read-only user could click Approve. I also used it to finish the status
+filter, the timeline order, and approve and reject, including what happens when a call is slow or fails. Next, I'd make
+the list rows work with the keyboard and add a version check to the API, so trying again after an error is safe.
 
 ## 1. What I changed
 
@@ -62,10 +62,12 @@ actions may be offered. Everything else on screen (diff, timeline, permissions) 
 - **Pure tests** for the diff and for each permission scope, including the cases that must be denied.
 - **DOM tests** for both components and the shell: filter, states, diff, totals, timeline, permissions, validation,
   double click, failure and refresh, late responses, and org isolation.
-- **Deterministic.** Async tests use fake timers with `latencyMs` and `failNext`, with no real delays. For the main
-  guards I removed the guard and confirmed that a test failed.
+- **Deterministic.** Async tests use fake timers with `latencyMs` and `failNext`, with no real delays. I removed
+  each of the main guards by hand and confirmed that its test failed. Without the double-click guard, for example,
+  `approve` was called 3 times instead of 1.
 - **Checked in Chrome** as approver, viewer and other-org: filter, approve, reject, slow call, failure and Refresh, list
-  Retry. That is where I saw the timeline fields running together, which the DOM tests could not show.
+  Retry. In the starter code the timeline fields ran together on screen, which the DOM tests did not catch; spacing
+  them is fixed in `eae18c4`.
 - **Skipped:** automated browser, visual and accessibility tests.
 - One pushed commit (`79e1256`) contains two wrong test expectations. The next commit corrects them.
 
@@ -85,7 +87,15 @@ actions may be offered. Everything else on screen (diff, timeline, permissions) 
 - Claude Code wrote the implementation, the tests and the first draft of these notes, working from a detailed plan I
   supplied. It also ran every check in section 4 (test suites, guard removal, Chrome) and made the commits from my
   machine.
-- [CANDIDATE: describe how you prepared the plan, and what you reviewed, ran, questioned and changed yourself]
+- I prepared the plan before any code was written. I read the brief and the starter code, then worked the plan out
+  in a separate chat with Claude: the two failing tests, the four tasks, and the guards I wanted around Approve and
+  Reject. I turned that into one long step-by-step prompt in phases, with a commit and push after each fix and the
+  checks to run at every step.
+- I reviewed the changes as they came in. I ran the app myself and clicked through it as the approver, the viewer
+  and the other-org user, and tried slow calls, "Fail next call" and double clicks on Approve to watch the guards hold.
+- I questioned the parts I didn't understand or agree with, for example why Approve needs no reason when Reject
+  does, and why both buttons lock after a failed call, and kept only what I could explain.
+- I recorded the video walkthrough myself and checked every bug and fix I show in it against the code.
 
 ## 7. What I'd improve with more time
 
