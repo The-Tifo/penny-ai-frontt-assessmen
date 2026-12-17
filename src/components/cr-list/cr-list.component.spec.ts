@@ -114,6 +114,7 @@ describe('CrListComponent', () => {
 		void fixture.componentInstance.load();
 		void fixture.componentInstance.load();
 		resolvers[1]([second]);
+		await flush(); // the newer response is applied before the older one arrives
 		resolvers[0]([first]);
 		await flush();
 		fixture.detectChanges();
