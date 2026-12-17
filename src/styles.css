@@ -15,7 +15,7 @@ body {
 }
 .app-layout {
 	display: grid;
-	grid-template-columns: 360px 1fr;
+	grid-template-columns: 440px 1fr;
 	gap: 1.5rem;
 	padding: 1.25rem;
 	align-items: start;
@@ -54,4 +54,11 @@ button:disabled {
 }
 .cr-diff__row[data-kind='removed'] {
 	background: #fdecea;
+}
+.cr-timeline__entry > span + span {
+	margin-left: 0.5rem;
+}
+.cr-list__table td:first-child,
+.cr-list__delta {
+	white-space: nowrap;
 }
