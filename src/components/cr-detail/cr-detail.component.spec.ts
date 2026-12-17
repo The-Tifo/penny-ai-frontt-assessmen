@@ -20,6 +20,9 @@ async function render(user: ReqUser, id: string): Promise<ComponentFixture<CrDet
 	return fixture;
 }
 
+const texts = (fixture: ComponentFixture<CrDetailComponent>, selector: string): string[] =>
+	Array.from<HTMLElement>(fixture.nativeElement.querySelectorAll(selector)).map((el) => el.textContent.trim().replace(/\s+/g, ' '));
+
 describe('CrDetailComponent', () => {
 	it('loads and renders the change request title', async () => {
 		const fixture = await render(users.approver, 'CR-1');
@@ -30,5 +33,11 @@ describe('CrDetailComponent', () => {
 		const fixture = await render(users.viewer, 'CR-1'); // viewer: cr_r_o only; CR-1 is PENDING_APPROVAL
 		const approveBtn: HTMLButtonElement = fixture.nativeElement.querySelector('.cr-actions__approve');
 		expect(approveBtn.disabled).toBe(true);
+	});
+
+	it('renders the timeline oldest first without reordering the API data', async () => {
+		const fixture = await render(users.approver, 'CR-1'); // stored newest first
+		expect(texts(fixture, '.cr-timeline__action')).toEqual(['CREATE', 'SUBMIT', 'SEND_FOR_APPROVAL']);
+		expect(fixture.componentInstance.detail.audit.map((e) => e.action)).toEqual(['SEND_FOR_APPROVAL', 'SUBMIT', 'CREATE']);
 	});
 });
