@@ -36,7 +36,7 @@
 				<td>{{ cr.id }}</td>
 				<td>{{ cr.title }}</td>
 				<td><span class="cr-status" [attr.data-status]="cr.status">{{ cr.status }}</span></td>
-				<td>{{ cr.delta }}</td>
+				<td class="cr-list__delta">{{ fmtDelta(cr) }}</td>
 			</tr>
 		</tbody>
 	</table>

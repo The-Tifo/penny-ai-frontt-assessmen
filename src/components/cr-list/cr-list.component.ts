@@ -3,6 +3,7 @@ import { CommonModule } from '@angular/common';
 import { CrApiService } from '../../api/cr-api.service';
 import { SessionService } from '../../session/session.service';
 import { CrStatus, CrSummary } from '../../models/cr.models';
+import { formatMoney } from '../../common/money.util';
 import { idle, loading, ViewState } from '../../common/view-state';
 
 /**
@@ -47,5 +48,9 @@ export class CrListComponent implements OnInit {
 	get visibleRows(): CrSummary[] {
 		const rows = this.state.data ?? [];
 		return this.statusFilter === 'ALL' ? rows : rows.filter((cr) => cr.status === this.statusFilter);
+	}
+
+	fmtDelta(cr: CrSummary): string {
+		return formatMoney(cr.delta, cr.currency);
 	}
 }

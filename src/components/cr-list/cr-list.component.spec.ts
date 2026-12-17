@@ -98,4 +98,10 @@ describe('CrListComponent', () => {
 		(fixture.nativeElement.querySelectorAll('.cr-list__row')[1] as HTMLElement).click();
 		expect(selected).toEqual(['CR-2']);
 	});
+
+	it('renders each delta as money in the CR currency', async () => {
+		const fixture = await render(users.approver);
+		const deltas = Array.from<HTMLElement>(fixture.nativeElement.querySelectorAll('.cr-list__delta')).map((el) => el.textContent);
+		expect(deltas).toEqual(['USD 500.00', 'USD 0.00', 'USD 0.00']);
+	});
 });
